@@ -539,6 +539,29 @@ function getCollectionsByCustomer(customer_id) {
         })
 }
 
+function normalizeStatementDate(value) {
+    if (!value) {
+        return '';
+    }
+    const parsedDate = moment(value, [moment.ISO_8601, 'YYYY-MM-DD', 'DD-MM-YYYY', 'YYYY/MM/DD', 'DD/MM/YYYY'], true);
+    if (parsedDate.isValid()) {
+        return parsedDate.format('YYYY-MM-DD');
+    }
+    return String(value).slice(0, 10);
+}
+
+function isDateInRange(value, fromDate, toDate) {
+    const normalizedValue = normalizeStatementDate(value);
+    const normalizedFromDate = normalizeStatementDate(fromDate);
+    const normalizedToDate = normalizeStatementDate(toDate);
+
+    if (!normalizedValue || !normalizedFromDate || !normalizedToDate) {
+        return false;
+    }
+
+    return normalizedValue >= normalizedFromDate && normalizedValue <= normalizedToDate;
+}
+
 exports.getCustomerStatement = (req, res) => {
     try {
         if (!req.body) {
@@ -568,16 +591,17 @@ exports.getCustomerStatement = (req, res) => {
                 });
             }
 
-            const query = {
-                bill_date: { $gte: req.body.from_date, $lte: req.body.to_date }
-            };
+            const billQuery = {};
             if (req.body.customer_id) {
-                query.customer_id = req.body.customer_id;
+                billQuery.customer_id = req.body.customer_id;
             }
 
-            billModel.find(query).sort({ bill_date: 1 }).then(async bills => {
-                if (!bills || bills.length === 0) {
-                    return res.send({ success: true, data: [], total: 0 });
+            billModel.find(billQuery).lean().then(async bills => {
+                const filteredBills = bills.filter(bill => isDateInRange(bill.bill_date, req.body.from_date, req.body.to_date));
+                filteredBills.sort((a, b) => a.bill_date.localeCompare(b.bill_date));
+
+                if (!filteredBills || filteredBills.length === 0) {
+                    return res.send({ success: true, statement_data: [], total: 0 });
                 }
 
                 const customers = await customerModel.find({});
@@ -586,21 +610,20 @@ exports.getCustomerStatement = (req, res) => {
                     customerMap[customer._id.toString()] = customer.name;
                 });
 
-                const billPrintQuery = {
-                    bill_date: { $gte: req.body.from_date, $lte: req.body.to_date }
-                };
-                const collectionQuery = {
-                    collection_date: { $gte: req.body.from_date, $lte: req.body.to_date }
-                };
+                const billPrintQuery = {};
+                const collectionQuery = {};
                 if (req.body.customer_id) {
                     billPrintQuery.customer_id = req.body.customer_id;
                     collectionQuery.customer_id = req.body.customer_id;
                 }
 
-                const [billPrintRecords, collectionRecords] = await Promise.all([
+                const [allBillPrintRecords, allCollectionRecords] = await Promise.all([
                     bill_printModel.find(billPrintQuery).lean(),
                     collectionsModel.find(collectionQuery).lean()
                 ]);
+
+                const billPrintRecords = allBillPrintRecords.filter(record => isDateInRange(record.bill_date, req.body.from_date, req.body.to_date));
+                const collectionRecords = allCollectionRecords.filter(record => isDateInRange(record.collection_date, req.body.from_date, req.body.to_date));
 
                 const billPrintMap = new Map();
                 billPrintRecords.forEach(record => {
@@ -618,7 +641,7 @@ exports.getCustomerStatement = (req, res) => {
 
                 const groupedStatement = new Map();
 
-                bills.forEach(bill => {
+                filteredBills.forEach(bill => {
                     const customerName = customerMap[bill.customer_id] || customerMap[bill.customer_id.toString()] || bill.customer_name || 'Unknown Customer';
                     const customerKey = bill.customer_id ? bill.customer_id.toString() : '';
                     const groupKey = `${bill.bill_date}::${customerKey}`;
