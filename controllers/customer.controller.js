@@ -539,6 +539,140 @@ function getCollectionsByCustomer(customer_id) {
         })
 }
 
+exports.getCustomerStatement = (req, res) => {
+    try {
+        if (!req.body) {
+            return res.status(400).send({ message: 'Request body can not be empty' });
+        }
+        if (req.body && (!req.body.userId && !req.body.sessionId)) {
+            return res.status(400).send({ message: 'userid & sessionid is required' });
+        }
+        if (req.body && (!req.body.from_date)) {
+            return res.status(400).send({ message: 'Start Date is required' });
+        }
+        if (req.body && (!req.body.to_date)) {
+            return res.status(400).send({ message: 'End Date is required' });
+        }
+
+        const userreq = {
+            'userId': req.body.userId,
+            'sessionId': req.body.sessionId
+        };
+
+        userModel.findOne(userreq).then(user => {
+            if (!user) {
+                return res.status(500).send({
+                    success: false,
+                    code: 1000,
+                    message: 'User session ended, Please login again'
+                });
+            }
+
+            const query = {
+                bill_date: { $gte: req.body.from_date, $lte: req.body.to_date }
+            };
+            if (req.body.customer_id) {
+                query.customer_id = req.body.customer_id;
+            }
+
+            billModel.find(query).sort({ bill_date: 1 }).then(async bills => {
+                if (!bills || bills.length === 0) {
+                    return res.send({ success: true, data: [], total: 0 });
+                }
+
+                const customers = await customerModel.find({});
+                const customerMap = {};
+                customers.forEach(customer => {
+                    customerMap[customer._id.toString()] = customer.name;
+                });
+
+                const billPrintQuery = {
+                    bill_date: { $gte: req.body.from_date, $lte: req.body.to_date }
+                };
+                const collectionQuery = {
+                    collection_date: { $gte: req.body.from_date, $lte: req.body.to_date }
+                };
+                if (req.body.customer_id) {
+                    billPrintQuery.customer_id = req.body.customer_id;
+                    collectionQuery.customer_id = req.body.customer_id;
+                }
+
+                const [billPrintRecords, collectionRecords] = await Promise.all([
+                    bill_printModel.find(billPrintQuery).lean(),
+                    collectionsModel.find(collectionQuery).lean()
+                ]);
+
+                const billPrintMap = new Map();
+                billPrintRecords.forEach(record => {
+                    billPrintMap.set(`${record.bill_date}::${record.customer_id}`, record);
+                });
+
+                const collectionSummaryMap = new Map();
+                collectionRecords.forEach(collection => {
+                    const collectionKey = `${collection.collection_date}::${collection.customer_id}`;
+                    if (!collectionSummaryMap.has(collectionKey)) {
+                        collectionSummaryMap.set(collectionKey, { totalCollected: 0 });
+                    }
+                    collectionSummaryMap.get(collectionKey).totalCollected += Number(collection.amount || 0);
+                });
+
+                const groupedStatement = new Map();
+
+                bills.forEach(bill => {
+                    const customerName = customerMap[bill.customer_id] || customerMap[bill.customer_id.toString()] || bill.customer_name || 'Unknown Customer';
+                    const customerKey = bill.customer_id ? bill.customer_id.toString() : '';
+                    const groupKey = `${bill.bill_date}::${customerKey}`;
+
+                    if (!groupedStatement.has(groupKey)) {
+                        const billPrintData = billPrintMap.get(groupKey) || {};
+                        const collectionSummary = collectionSummaryMap.get(groupKey) || {};
+                        groupedStatement.set(groupKey, {
+                            date: bill.bill_date,
+                            customer: customerName,
+                            items: [],
+                            bill_amount: 0,
+                            customer_balance: Number(billPrintData.balance_amount || billPrintData.total_balance || 0),
+                            collected_amount: Number(collectionSummary.totalCollected || 0)
+                        });
+                    }
+
+                    const statementEntry = groupedStatement.get(groupKey);
+                    statementEntry.items.push({
+                        item_name: bill.vegetable_name,
+                        item_quantity: bill.quantity,
+                        item_total_amount: bill.total_amount,
+                        item_rate: bill.rate
+                    });
+                    statementEntry.bill_amount += Number(bill.total_amount || 0);
+                });
+
+                const statement = Array.from(groupedStatement.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+                return res.send({
+                    success: true,
+                    statement_data: statement,
+                    total: statement.length,
+                    from_date: req.body.from_date,
+                    to_date: req.body.to_date
+                });
+            })
+            .catch(err => {
+                res.status(500).send({
+                    message: err.message || 'Not able to fetch customer statement'
+                });
+            });
+        })
+        .catch(err => {
+            res.status(500).send({
+                message: err.message || 'Please login'
+            });
+        });
+    } catch (e) {
+        console.log('customer statement catch block ', e);
+        res.status(500).send({ message: 'Something went wrong' });
+    }
+};
+
 exports.setBalancezero = (req, res) => {
     const name = req.body.name;
     customerModel.updateMany({balance_amount: 0, collected_amount: 0, last_amount_updated: 0, modified_at: new Date(), customerCollection: []})

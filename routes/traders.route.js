@@ -63,6 +63,7 @@ router.post('/customer_bills', billPrintController.getBillPrints);
 
 // statement apis
 router.post('/statement', billPrintController.customerStatement);
+router.post('/customer_statement', customerController.getCustomerStatement);
 
 // Collection Report
 router.post('/collection_report', collectionReportController.createCollectionReport);
