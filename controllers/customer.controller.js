@@ -696,6 +696,150 @@ exports.getCustomerStatement = (req, res) => {
     }
 };
 
+exports.getCustomerDailyBalances = async (req, res) => {
+    if (!req.body) {
+        return res.status(400).send({ message: 'Request body can not be empty' });
+    }
+    if (!req.body.userId || !req.body.sessionId) {
+        return res.status(400).send({ message: 'userid & sessionid is required' });
+    }
+    const fromDate = req.body.from_date ? normalizeStatementDate(req.body.from_date) : '';
+    const toDate = req.body.to_date ? normalizeStatementDate(req.body.to_date) : '';
+    if ((req.body.from_date && !fromDate) || (req.body.to_date && !toDate) ||
+        (fromDate && toDate && fromDate > toDate)) {
+        return res.status(400).send({ message: 'A valid date range is required' });
+    }
+
+    try {
+        const user = await userModel.findOne({
+            userId: req.body.userId,
+            sessionId: req.body.sessionId
+        });
+        if (!user) {
+            return res.status(500).send({
+                success: false,
+                code: 1000,
+                message: 'User session ended, Please login again'
+            });
+        }
+
+        const billPrintQuery = {};
+        if (fromDate || toDate) {
+            const parsedBillDate = {
+                $ifNull: [
+                    {
+                        $dateFromString: {
+                            dateString: '$bill_date',
+                            format: '%d-%m-%Y',
+                            timezone: 'UTC',
+                            onError: null,
+                            onNull: null
+                        }
+                    },
+                    {
+                        $dateFromString: {
+                            dateString: '$bill_date',
+                            format: '%Y-%m-%d',
+                            timezone: 'UTC',
+                            onError: null,
+                            onNull: null
+                        }
+                    },
+                    {
+                        $dateFromString: {
+                            dateString: '$bill_date',
+                            format: '%d/%m/%Y',
+                            timezone: 'UTC',
+                            onError: null,
+                            onNull: null
+                        }
+                    },
+                    {
+                        $dateFromString: {
+                            dateString: '$bill_date',
+                            format: '%Y/%m/%d',
+                            timezone: 'UTC',
+                            onError: null,
+                            onNull: null
+                        }
+                    },
+                    {
+                        $dateFromString: {
+                            dateString: '$bill_date',
+                            onError: null,
+                            onNull: null
+                        }
+                    }
+                ]
+            };
+            const dateRangeConditions = [];
+            if (fromDate) {
+                dateRangeConditions.push({
+                    $gte: [parsedBillDate, moment.utc(fromDate, 'YYYY-MM-DD').toDate()]
+                });
+            }
+            if (toDate) {
+                dateRangeConditions.push({
+                    $lte: [parsedBillDate, moment.utc(toDate, 'YYYY-MM-DD').toDate()]
+                });
+            }
+            billPrintQuery.$expr = { $and: dateRangeConditions };
+        }
+
+        const billPrintRecords = await bill_printModel.find(billPrintQuery).lean();
+        const customerIds = [...new Set(billPrintRecords.map(record => String(record.customer_id)))];
+        const customers = customerIds.length
+            ? await customerModel.find({ _id: { $in: customerIds } }).lean()
+            : [];
+        const customerMap = new Map(customers.map(customer => [
+            customer._id.toString(),
+            customer
+        ]));
+        const balancesByDate = new Map();
+
+        billPrintRecords.forEach(record => {
+            const date = normalizeStatementDate(record.bill_date);
+            if (!date) {
+                return;
+            }
+
+            if (!balancesByDate.has(date)) {
+                balancesByDate.set(date, []);
+            }
+
+            const customer = customerMap.get(String(record.customer_id));
+            const closingBalance = record.balance_amount || 0;
+
+            balancesByDate.get(date).push({
+                customer_id: record.customer_id,
+                name: customer ? customer.name : record.name,
+                phone_number: customer ? customer.phone_number : record.phone_number,
+                balance_amount: Number(closingBalance || 0)
+            });
+        });
+
+        const data = Array.from(balancesByDate.entries())
+            .sort(([dateA], [dateB]) => dateB.localeCompare(dateA))
+            .map(([date, dailyCustomers]) => ({
+                date,
+                customers: dailyCustomers.sort((customerA, customerB) =>
+                    String(customerA.name || '').localeCompare(String(customerB.name || '')))
+            }));
+
+        return res.send({
+            success: true,
+            data,
+            total: data.length,
+            from_date: fromDate || null,
+            to_date: toDate || null
+        });
+    } catch (err) {
+        return res.status(500).send({
+            message: err.message || 'Not able to fetch customer daily balances'
+        });
+    }
+};
+
 exports.setBalancezero = (req, res) => {
     const name = req.body.name;
     customerModel.updateMany({balance_amount: 0, collected_amount: 0, last_amount_updated: 0, modified_at: new Date(), customerCollection: []})

@@ -36,6 +36,7 @@ router.post('/farmer/bills', farmerController.getFarmerBills);
 // Customer apis
 router.post('/customers', customerController.getCustomers);
 router.post('/customer', customerController.createCustomer);
+router.post('/customer_daily_balances', customerController.getCustomerDailyBalances);
 router.put('/customer/:id', customerController.updateCustomer);
 router.delete('/customer/:id', customerController.deleteCustomer);
 
