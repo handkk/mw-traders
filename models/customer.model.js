@@ -27,6 +27,10 @@ var customer = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    prev_balance_amount: {
+        type: Number,
+        default: 0
+    },
     collected_amount: {
         type: Number,
         default: 0

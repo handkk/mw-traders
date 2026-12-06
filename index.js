@@ -5,6 +5,7 @@ const bodyparser = require('body-parser');
 const path = require('path');
 const router = require('./routes/traders.route');
 const cors = require('cors');
+const cron = require('node-cron');
 
 const connectDB = require('./database/connection');
 const app = express();
@@ -38,6 +39,11 @@ app.set('view engine', 'ejs');
 app.use('/css', express.static(path.resolve(__dirname, 'assets/css')));
 app.use('/img', express.static(path.resolve(__dirname, 'assets/img')));
 app.use('/js', express.static(path.resolve(__dirname, 'assets/js')));
+
+// Run every day at 12:05 PM
+cron.schedule('5 12 * * *', () => {
+    console.log('Cron job executed at', new Date().toLocaleString());
+});
 
 app.get('/test', (req, res) => {
     res.render('welcome')

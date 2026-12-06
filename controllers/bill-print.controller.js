@@ -4,6 +4,8 @@ var billPrintModel = require('../models/bill_print.model');
 var collectionModel = require('../models/collection.model');
 var customerModel = require('../models/customer.model');
 var breakCount = 9;
+const cron = require('node-cron');
+const moment = require('moment');
 
 // Get Bill Prints
 exports.getBillPrints = (req, res) => {
@@ -256,3 +258,71 @@ exports.dayBills = (req, res) => {
         console.log('day Bills catch block ', e);
     }
 }
+
+const updateCustomersForBills = async (bills) => {
+    if (!bills || bills.length === 0) return;
+
+    const customerAmounts = bills.reduce((acc, bill) => {
+        const customerId = bill.customer_id;
+        const amount = Number(bill.bill_amount || 0);
+        acc[customerId] = (acc[customerId] || 0) + amount;
+        return acc;
+    }, {});
+
+    console.log('customerAmounts: ', customerAmounts);
+    for (const customerId of Object.keys(customerAmounts)) {
+        const customer = await customerModel.findOne({ '_id': customerId });
+
+        if (!customer) {
+            console.log('Customer not found for customer_id: ', customerId);
+            continue;
+        }
+
+        console.log('customer: ', customer);
+        const updateData = {
+            balance_amount: Number(customer.balance_amount || 0) + Number(customerAmounts[customerId] || 0),
+            last_amount_updated: Number(customerAmounts[customerId] || 0),
+            modified_at: new Date()
+        };
+
+        console.log('updateData: ', updateData);
+        const updatedCustomer = await customerModel.findOneAndUpdate({ '_id': customerId }, updateData, { new: true });
+        console.log('Updated customer:', updatedCustomer);
+    }
+};
+
+exports.cronJob = (req, res) => {
+    billPrintModel.find({ 'bill_date': '12-07-2026' }).then(async all_bills => {
+        let all_bills_data = all_bills;
+        if (all_bills_data && all_bills_data.length > 0) {
+            console.log('all_bills_data: ', all_bills_data);
+            await updateCustomersForBills(all_bills_data);
+        } else {
+            console.log('No bills found for the specified date');
+        }
+    })
+    .catch(err => {
+        console.log('err: ', err);
+    });
+}
+
+// Cron Job
+cron.schedule('32 13 * * *', () => {
+    const formattedDate = moment().format('DD-MM-YYYY');
+    console.log('formattedDate: ', formattedDate);
+
+    console.log('Cron job executed at', new Date().toLocaleString());
+    billPrintModel.find({ 'bill_date': '14-07-2026' }).then(async all_bills => {
+        let all_bills_data = all_bills;
+        if (all_bills_data && all_bills_data.length > 0) {
+            console.log('all_bills_data: ', all_bills_data);
+            await updateCustomersForBills(all_bills_data);
+        } else {
+            console.log('No bills found for the specified date');
+        }
+    })
+    .catch(err => {
+        console.log('err: ', err);
+    });
+});
+

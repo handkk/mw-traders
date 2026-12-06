@@ -93,17 +93,17 @@ exports.createBill = (req, res) => {
                         req.body['created_at'] = new Date();
                         req.body['modified_at'] = new Date();
                         req.body['created_by'] = user.username;
-                        const todayBillfound = await billModel.find({ 'bill_date': req.body['bill_date'], 'customer_id': req.body.customer_id })
-                        let newbal = 0;
-                        let last_amount_updated = customerData['last_amount_updated'];
-                        let balance_amount = customerData['balance_amount'];
-                        if (todayBillfound.length === 0 && last_amount_updated !== 0) {
-                            newbal = balance_amount + last_amount_updated;
-                            customerData['last_amount_updated'] = item_amount;
-                            customerData['balance_amount'] = newbal;
-                        } else {
-                            customerData['last_amount_updated'] = last_amount_updated + item_amount;
-                        }
+                        // const todayBillfound = await billModel.find({ 'bill_date': req.body['bill_date'], 'customer_id': req.body.customer_id })
+                        // let newbal = 0;
+                        // let last_amount_updated = customerData['last_amount_updated'];
+                        // let balance_amount = customerData['balance_amount'];
+                        // if (todayBillfound.length === 0 && last_amount_updated !== 0) {
+                        //     newbal = balance_amount + last_amount_updated;
+                        //     customerData['last_amount_updated'] = item_amount;
+                        //     customerData['balance_amount'] = newbal;
+                        // } else {
+                        //     customerData['last_amount_updated'] = last_amount_updated + item_amount;
+                        // }
                         const bill = new billModel(req.body);
                         bill.save(bill)
                             .then(async newbilldata => {
@@ -190,23 +190,23 @@ exports.createBill = (req, res) => {
                                 }
 
 
-                                customerModel.findOneAndUpdate({ '_id': req.body.customer_id }, { ...customerData }, { returnDocument: "after" })
-                                    .then(cus => {
+                                // customerModel.findOneAndUpdate({ '_id': req.body.customer_id }, { ...customerData }, { returnDocument: "after" })
+                                //     .then(cus => {
                                         billPrintModel.findOne({ 'bill_date': req.body['bill_date'], 'customer_id': req.body.customer_id })
                                             .then(bill_print => {
                                                 if (!bill_print) {
                                                     const billPrintBody = {
                                                         'bill_date': req.body['bill_date'],
                                                         'customer_id': req.body.customer_id,
-                                                        'name': cus.name,
-                                                        'phone_number': cus.phone_number,
+                                                        'name': customerData.name,
+                                                        'phone_number': customerData.phone_number,
                                                         'items': [{ ...req.body, billId: newbilldata['_id'] }],
                                                         'created_by': user.username,
                                                         'created_at': new Date(),
                                                         'modified_at': new Date(),
-                                                        'balance_amount': cus.balance_amount,
+                                                        'balance_amount': customerData.balance_amount,
                                                         'bill_amount': req.body['total_amount'],
-                                                        'total_balance': Math.round(cus.balance_amount + req.body['total_amount'])
+                                                        'total_balance': Math.round(customerData.balance_amount + req.body['total_amount'])
                                                     }
                                                     const billPrint = new billPrintModel(billPrintBody);
                                                     billPrint.save(billPrint).then(billprint => {
@@ -240,12 +240,12 @@ exports.createBill = (req, res) => {
                                                     message: err.message || 'Save operation is not occured'
                                                 });
                                             })
-                                    })
-                                    .catch(err => {
-                                        res.status(500).send({
-                                            message: err.message || 'Save operation is not occured'
-                                        });
-                                    })
+                                    // })
+                                    // .catch(err => {
+                                    //     res.status(500).send({
+                                    //         message: err.message || 'Save operation is not occured'
+                                    //     });
+                                    // })
                             })
                             .catch(err => {
                                 res.status(500).send({
@@ -305,12 +305,12 @@ exports.deleteBill = (req, res) => {
                     } else {
                         customerId = data.customer_id;
                         bill_date = data.bill_date;
-                        customerModel.findOne({ '_id': customerId }).then(customer => {
-                            const deductableAmount = customer.last_amount_updated - data.total_amount;
-                            let customer_bills = customer;
-                            customer_bills['last_amount_updated'] = deductableAmount;
-                            customerModel.findOneAndUpdate({ '_id': customerId }, { ...customer_bills }, { returnDocument: "after" })
-                                .then(cus => {
+                        // customerModel.findOne({ '_id': customerId }).then(customer => {
+                            // const deductableAmount = customer.last_amount_updated - data.total_amount;
+                            // let customer_bills = customer;
+                            // customer_bills['last_amount_updated'] = deductableAmount;
+                            // customerModel.findOneAndUpdate({ '_id': customerId }, { ...customer_bills }, { returnDocument: "after" })
+                            //     .then(cus => {
                                     billPrintModel.findOne({ 'bill_date': bill_date, 'customer_id': customerId })
                                         .then(async billprint => {
                                             if (billprint) {
@@ -398,18 +398,18 @@ exports.deleteBill = (req, res) => {
                                                 message: err.message || 'bill not found'
                                             });
                                         })
-                                })
-                                .catch(err => {
-                                    res.status(500).send({
-                                        message: err.message || 'Save operation is not occured'
-                                    });
-                                })
-                        })
-                            .catch(err => {
-                                res.status(500).send({
-                                    message: err.message || 'customer not found'
-                                });
-                            })
+                                // })
+                                // .catch(err => {
+                                //     res.status(500).send({
+                                //         message: err.message || 'Save operation is not occured'
+                                //     });
+                                // })
+                        // })
+                        //     .catch(err => {
+                        //         res.status(500).send({
+                        //             message: err.message || 'customer not found'
+                        //         });
+                        //     })
                     }
                 })
                 .catch(err => {

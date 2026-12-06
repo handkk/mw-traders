@@ -2,6 +2,7 @@
 var userModel = require('../models/user.model');
 const { v4: uuidv4 } = require('uuid');
 const CryptoJS = require("crypto-js");
+const billModel = require('../models/bill.model');
 
 // Get Users
 exports.getUsers = (req, res) => {
@@ -63,7 +64,7 @@ exports.createUser = (req, res) => {
         'sessionId': req.body.sessionId
     }
     userModel.findOne(userreq).then(user => {
-        if (user) {
+        if (!user) {
             userModel.find({'username': req.body.username}).then(foundUsers => {
                 if (foundUsers && foundUsers.length >= 1) {
                     res.status(500).send({
@@ -449,3 +450,41 @@ exports.updateUserPermissions = (req, res) => {
         });
     })
 }
+
+// User logs
+exports.userLogs = (req, res) => {
+    if (!req.body) {
+        return res.status(400).send({message: 'Data to update can not be empty'});
+    }
+    if (req.body && !req.body.user_id) {
+        return res.status(400).send({message: 'User id is required'});
+    }
+    const userid = req.body.user_id;
+    const user_id = req.body.userId;
+    // const sessionId = req.body.sessionId;
+    const userreq = {
+        'userId': user_id,
+        // 'sessionId': sessionId
+    }
+    userModel.findOne(userreq).then(async user => {
+        if (user) {
+            const user_details = await userModel.find({ 'userId': userid });
+            console.log('\n userLogs user_details: ', user_details);
+            const bills = await billModel.find({ 'created_by': user_details[0].username })
+            console.log('\n userLogs bills: ', bills);
+            res.status(200).send(bills);
+        } else {
+            res.status(500).send({
+                success: false,
+                code: 1000,
+                message: 'User session ended, Please login again'
+            })
+        }
+    })
+    .catch(err => {
+        res.status(500).send({
+            message: err.message || 'delete operation is not occured'
+        });
+    })
+}
+
